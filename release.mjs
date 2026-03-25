@@ -47,6 +47,7 @@ const PBXPROJ = resolve(PROJECT, "project.pbxproj");
 const EXPORT_PATH = resolve(ROOT, "build");
 const ARCHIVE_PATH = resolve(EXPORT_PATH, `${SCHEME}.xcarchive`);
 const EXPORT_OPTIONS = resolve(EXPORT_PATH, "ExportOptions.plist");
+const VALIDATION_PATH = resolve(EXPORT_PATH, "validation");
 
 // --- Helpers ---
 
@@ -111,7 +112,7 @@ function bumpVersion(part) {
   return { version: newVersion, build: newBuild };
 }
 
-function writeExportOptions() {
+function writeExportOptions({ method, destination }) {
   mkdirSync(EXPORT_PATH, { recursive: true });
   writeFileSync(
     EXPORT_OPTIONS,
@@ -120,9 +121,9 @@ function writeExportOptions() {
 <plist version="1.0">
 <dict>
     <key>method</key>
-    <string>app-store-connect</string>
+    <string>${method}</string>
     <key>destination</key>
-    <string>upload</string>
+    <string>${destination}</string>
 </dict>
 </plist>
 `,
@@ -140,13 +141,36 @@ function archive() {
   );
 }
 
-function exportAndUpload() {
-  writeExportOptions();
+function exportArchive() {
+  writeExportOptions({ method: "app-store-connect", destination: "export" });
   run(
     `xcodebuild -exportArchive` +
       ` -archivePath ${ARCHIVE_PATH}` +
       ` -exportPath ${EXPORT_PATH}` +
-      ` -exportOptionsPlist ${EXPORT_OPTIONS}`
+      ` -exportOptionsPlist ${EXPORT_OPTIONS}` +
+      ` -allowProvisioningUpdates`
+  );
+}
+
+function validate() {
+  writeExportOptions({ method: "validation", destination: "upload" });
+  run(
+    `xcodebuild -exportArchive` +
+      ` -archivePath ${ARCHIVE_PATH}` +
+      ` -exportPath ${VALIDATION_PATH}` +
+      ` -exportOptionsPlist ${EXPORT_OPTIONS}` +
+      ` -allowProvisioningUpdates`
+  );
+}
+
+function upload() {
+  writeExportOptions({ method: "app-store-connect", destination: "upload" });
+  run(
+    `xcodebuild -exportArchive` +
+      ` -archivePath ${ARCHIVE_PATH}` +
+      ` -exportPath ${EXPORT_PATH}` +
+      ` -exportOptionsPlist ${EXPORT_OPTIONS}` +
+      ` -allowProvisioningUpdates`
   );
 }
 
@@ -158,8 +182,10 @@ Usage: node scripts/release.mjs <command>
 Commands:
   bump <major|minor|patch>   Bump version and build number
   archive                    Build an Xcode archive
-  upload                     Export and upload to App Store Connect
-  release <major|minor|patch> Bump, archive, and upload in one step
+  export                     Export an IPA from the archive
+  validate                   Validate the archive with App Store Connect
+  upload                     Validate and upload to App Store Connect
+  release <major|minor|patch> Bump, archive, validate, and upload
   version                    Print current version and build number
 `.trim();
 
@@ -180,8 +206,19 @@ switch (command) {
     break;
   }
 
+  case "export": {
+    exportArchive();
+    break;
+  }
+
+  case "validate": {
+    validate();
+    break;
+  }
+
   case "upload": {
-    exportAndUpload();
+    validate();
+    upload();
     break;
   }
 
@@ -192,7 +229,8 @@ switch (command) {
     }
     const { version, build } = bumpVersion(arg);
     archive();
-    exportAndUpload();
+    validate();
+    upload();
     console.log(`\nReleased ${version} (build ${build})`);
     break;
   }
